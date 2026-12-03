@@ -33,8 +33,8 @@ def parse_composite_label(text: str) -> tuple[str | None, float, str]:
         so_thua = m.group(2)
         try:
             dt = float(m.group(3).replace(",", "."))
-        except ValueError:
-            pass
+        except ValueError as err:
+            logger.debug("Invalid composite area '%s': %s", m.group(3), err)
         return so_thua, dt, loai_dat
 
     # Pattern: [SO_THUA] / [AREA] [LAND_USE]
@@ -43,8 +43,8 @@ def parse_composite_label(text: str) -> tuple[str | None, float, str]:
         so_thua = m2.group(1)
         try:
             dt = float(m2.group(2).replace(",", "."))
-        except ValueError:
-            pass
+        except ValueError as err:
+            logger.debug("Invalid composite area '%s': %s", m2.group(2), err)
         if m2.group(3):
             loai_dat = m2.group(3).upper()
         return so_thua, dt, loai_dat
@@ -62,7 +62,62 @@ def extract_sheet_number(filename: str) -> int:
         return int(match_any.group(1))
     return 0
 
-def build_cadastral_parcels(
+BUILDING_CODES = {"g", "b", "t", "b2", "b3", "g1", "g2"}
+INFRA_PREFIXES = ("đường", "sông", "mương", "ngõ", "kênh", "rãnh", "suối", "xã", "thôn", "khu")
+
+
+def _resolve_pol_records(dgn_path: str, pol_path: str | None) -> list[dict[str, Any]]:
+    if pol_path and os.path.exists(pol_path):
+        return read_pol_file(pol_path)
+    base, _ = os.path.splitext(dgn_path)
+    for ext in (".pol", ".POL"):
+        auto_pol = base + ext
+        if os.path.exists(auto_pol):
+            return read_pol_file(auto_pol)
+    return []
+
+
+def _build_buildings(
+    building_lines: list[Any],
+    building_labels: list[dict[str, Any]],
+    parcels: list[dict[str, Any]],
+    so_to: int,
+) -> list[dict[str, Any]]:
+    if not building_lines:
+        return []
+    noded_b = unary_union(building_lines)
+    raw_b_polys = list(polygonize(noded_b))
+    buildings: list[dict[str, Any]] = []
+
+    for b_poly in raw_b_polys:
+        area_b = round(b_poly.area, 2)
+        if area_b < 2.0 or area_b > 50000.0:
+            continue
+
+        ket_cau = ""
+        for b_lbl in building_labels:
+            if b_poly.contains(b_lbl["point"]) or b_poly.distance(b_lbl["point"]) < 0.5:
+                ket_cau = b_lbl["text"].strip()
+                break
+
+        parent_so_thua = ""
+        rep_pt = b_poly.representative_point()
+        for parcel in parcels:
+            if parcel["geometry"].contains(rep_pt):
+                parent_so_thua = str(parcel.get("so_thua") or "")
+                break
+
+        buildings.append({
+            "geometry": b_poly,
+            "so_to": so_to,
+            "so_thua": parent_so_thua,
+            "ket_cau": ket_cau,
+            "dien_tich": area_b,
+        })
+    return buildings
+
+
+def build_cadastral_dataset(
     dgn_path: str,
     pol_path: str | None = None,
     min_area: float = 1.0,
@@ -70,20 +125,12 @@ def build_cadastral_parcels(
     snap_tolerance: float = 0.0,
     boundary_level: int = 10,
     divider_level: int = 13,
-) -> list[dict[str, Any]]:
+    building_level: int = 14,
+    building_label_level: int = 15,
+    area_diff_threshold: float = 0.05,
+) -> dict[str, Any]:
     """
-    Polygonize boundary lines and associate labels and owner records.
-    Returns list of parcel dicts:
-        {
-            'geometry': Polygon,
-            'so_to': int,
-            'so_thua': str | None,
-            'dien_tich_pl': float,
-            'dien_tich_geom': float,
-            'loai_dat': str,
-            'chu_su_dung': str,
-            'dia_chi': str
-        }
+    Build full cadastral dataset: parcels, buildings, dimensions, qa_issues, and stats.
     """
     if not os.path.exists(dgn_path):
         raise FileNotFoundError(f"DGN file not found: {dgn_path}")
@@ -93,29 +140,44 @@ def build_cadastral_parcels(
     elements = extract_dgn_elements(
         dgn_path,
         boundary_level=boundary_level,
-        divider_level=divider_level
+        divider_level=divider_level,
+        building_level=building_level,
+        building_label_level=building_label_level,
     )
     boundary_lines = elements["boundary_lines"]
     divider_lines = elements["divider_lines"]
     labels = elements["labels"]
+    building_lines = elements.get("building_lines", [])
+    building_labels = elements.get("building_labels", [])
+    raw_dimensions = elements.get("dimensions", [])
 
-    # Read POL records if provided or if corresponding file exists
-    pol_records = []
-    if pol_path and os.path.exists(pol_path):
-        pol_records = read_pol_file(pol_path)
-    else:
-        # Check if a sibling .pol file exists
-        base, _ = os.path.splitext(dgn_path)
-        auto_pol = base + ".pol"
-        if not os.path.exists(auto_pol):
-            auto_pol = base + ".POL"
-        if os.path.exists(auto_pol):
-            pol_records = read_pol_file(auto_pol)
+    pol_records = _resolve_pol_records(dgn_path, pol_path)
+
+    dimensions = [
+        {
+            "geometry": dim["point"],
+            "so_to": so_to,
+            "gia_tri": float(dim.get("value") or 0.0),
+            "nhan": str(dim.get("text") or ""),
+        }
+        for dim in raw_dimensions
+    ]
 
     if not boundary_lines:
-        return []
+        return {
+            "parcels": [],
+            "buildings": [],
+            "dimensions": dimensions,
+            "qa_issues": [],
+            "stats": {
+                "so_to": so_to,
+                "parcels": 0,
+                "buildings": 0,
+                "dimensions": len(dimensions),
+                "qa_issues": 0,
+            },
+        }
 
-    # Node lines and polygonize
     noded = unary_union(boundary_lines)
     if snap_tolerance > 0:
         try:
@@ -125,27 +187,30 @@ def build_cadastral_parcels(
             logger.debug("Shapely snapping skipped: %s", err)
     raw_polys = list(polygonize(noded))
 
-    parcels = []
-    used_pol_indices = set()
+    parcels: list[dict[str, Any]] = []
+    qa_issues: list[dict[str, Any]] = []
+    used_pol_indices: set[int] = set()
+    matched_label_indices: set[int] = set()
 
     for poly in raw_polys:
         area_geom = round(poly.area, 2)
         if area_geom < min_area or area_geom > max_area:
             continue
 
-        # Spatial query labels inside polygon
-        poly_labels = [l for l in labels if poly.contains(l["point"])]
-        
-        # Spatial query dividers inside polygon
+        poly_labels: list[dict[str, Any]] = []
+        for lbl_idx, lbl in enumerate(labels):
+            if poly.contains(lbl["point"]):
+                poly_labels.append(lbl)
+                matched_label_indices.add(lbl_idx)
+
         poly_dividers = [d for d in divider_lines if poly.intersects(d)]
 
         so_thua = None
         dien_tich_label = 0.0
         loai_dat = ""
 
-        # Check composite labels first (e.g. ONT 60 / 262.0)
-        for l in poly_labels:
-            txt = l["text"].strip()
+        for lbl in poly_labels:
+            txt = lbl["text"].strip()
             if "/" in txt:
                 c_st, c_dt, c_ld = parse_composite_label(txt)
                 if c_st:
@@ -156,49 +221,44 @@ def build_cadastral_parcels(
                     loai_dat = c_ld
 
         if not so_thua and poly_dividers:
-            # Use centroid Y of the first divider line
             div_y = poly_dividers[0].centroid.y
+            above_labels = [lbl for lbl in poly_labels if lbl["point"].y >= div_y]
+            below_labels = [lbl for lbl in poly_labels if lbl["point"].y < div_y]
 
-            above_labels = [l for l in poly_labels if l["point"].y >= div_y]
-            below_labels = [l for l in poly_labels if l["point"].y < div_y]
-
-            # Label above divider line is parcel number
-            for l in above_labels:
-                txt = l["text"].strip()
+            for lbl in above_labels:
+                txt = lbl["text"].strip()
                 txt_lower = txt.lower()
-                if txt_lower in ("g", "b", "t", "b2", "b3", "g1", "g2"):
+                if txt_lower in BUILDING_CODES:
                     continue
-                if any(txt_lower.startswith(kw) for kw in ("đường", "sông", "mương", "ngõ", "kênh", "rãnh", "suối", "xã", "thôn", "khu")):
+                if any(txt_lower.startswith(kw) for kw in INFRA_PREFIXES):
                     if not loai_dat:
                         loai_dat = "DGT" if "đường" in txt_lower or "ngõ" in txt_lower else "SON"
                     continue
                 if txt.isdigit():
                     so_thua = txt
                     break
-                elif not so_thua:
+                if not so_thua:
                     so_thua = txt
 
-            # Labels below divider line are area and/or land use
-            for l in below_labels:
-                txt = l["text"].strip().upper()
-                parts = txt.split()
-                for p in parts:
-                    clean_p = p.replace(",", ".")
+            for lbl in below_labels:
+                txt = lbl["text"].strip().upper()
+                for part in txt.split():
+                    clean_p = part.replace(",", ".")
                     try:
                         val = float(clean_p)
                         if val > 0 and dien_tich_label == 0.0:
                             dien_tich_label = val
-                    except ValueError:
-                        if p in LAND_USE_CODES and not loai_dat:
-                            loai_dat = p
+                    except ValueError as err:
+                        logger.debug("Non-numeric below-divider token '%s': %s", part, err)
+                        if part in LAND_USE_CODES and not loai_dat:
+                            loai_dat = part
         elif not so_thua:
-            # Heuristic without divider line
-            for l in poly_labels:
-                txt = l["text"].strip()
+            for lbl in poly_labels:
+                txt = lbl["text"].strip()
                 txt_lower = txt.lower()
-                if txt_lower in ("g", "b", "t", "b2", "b3", "g1", "g2"):
+                if txt_lower in BUILDING_CODES:
                     continue
-                if any(txt_lower.startswith(kw) for kw in ("đường", "sông", "mương", "ngõ", "kênh", "rãnh", "suối", "xã", "thôn", "khu")):
+                if any(txt_lower.startswith(kw) for kw in INFRA_PREFIXES):
                     if not loai_dat:
                         loai_dat = "DGT" if "đường" in txt_lower or "ngõ" in txt_lower else "SON"
                     continue
@@ -209,18 +269,17 @@ def build_cadastral_parcels(
                         val = float(txt.replace(",", "."))
                         if val > 0 and dien_tich_label == 0.0:
                             dien_tich_label = val
-                    except ValueError:
+                    except ValueError as err:
+                        logger.debug("Non-numeric parcel label '%s': %s", txt, err)
                         upper_txt = txt.upper()
                         if upper_txt in LAND_USE_CODES and not loai_dat:
                             loai_dat = upper_txt
 
-        # Match with POL records
         chu_su_dung = ""
         dia_chi = ""
         dien_tich_pol = 0.0
 
         if pol_records:
-            # First priority: centroid inside poly
             matched_rec = None
             for idx, rec in enumerate(pol_records):
                 if idx in used_pol_indices:
@@ -230,16 +289,13 @@ def build_cadastral_parcels(
                     matched_rec = rec
                     used_pol_indices.add(idx)
                     break
-                elif poly.distance(c_pt) < 0.5:
-                    # Guard against stealing: area must be comparable
-                    if rec["dien_tich_pl"] > 0:
-                        ratio = rec["dien_tich_pl"] / area_geom
-                        if 0.5 <= ratio <= 2.0:
-                            matched_rec = rec
-                            used_pol_indices.add(idx)
-                            break
-            
-            # Second priority: bbox intersection overlap
+                if poly.distance(c_pt) < 0.5 and rec["dien_tich_pl"] > 0:
+                    ratio = rec["dien_tich_pl"] / area_geom
+                    if 0.5 <= ratio <= 2.0:
+                        matched_rec = rec
+                        used_pol_indices.add(idx)
+                        break
+
             if not matched_rec:
                 for idx, rec in enumerate(pol_records):
                     if idx in used_pol_indices:
@@ -260,6 +316,39 @@ def build_cadastral_parcels(
                 dien_tich_pol = matched_rec["dien_tich_pl"]
 
         final_dien_tich_pl = dien_tich_pol if dien_tich_pol > 0 else dien_tich_label
+        chenh_lech_dt = 0.0
+        parcel_notes: list[str] = []
+        rep_pt = poly.representative_point()
+
+        if not so_thua and loai_dat not in ("DGT", "SON", "DTL"):
+            msg = f"Thửa khép kín diện tích {area_geom} m² thiếu số thửa"
+            parcel_notes.append("THIEU_SO_THUA")
+            qa_issues.append({
+                "geometry": rep_pt,
+                "so_to": so_to,
+                "so_thua": "",
+                "loai_loi": "THIEU_SO_THUA",
+                "muc_do": "CANH_BAO",
+                "mo_ta": msg,
+            })
+
+        if final_dien_tich_pl > 0 and area_geom > 0:
+            diff_ratio = abs(area_geom - final_dien_tich_pl) / final_dien_tich_pl
+            chenh_lech_dt = round(diff_ratio * 100.0, 2)
+            if diff_ratio > area_diff_threshold:
+                msg = (
+                    f"Thửa {so_thua or '?'} chênh diện tích {chenh_lech_dt}% "
+                    f"(hình học {area_geom} vs pháp lý {final_dien_tich_pl})"
+                )
+                parcel_notes.append(f"CHENH_DT({chenh_lech_dt}%)")
+                qa_issues.append({
+                    "geometry": rep_pt,
+                    "so_to": so_to,
+                    "so_thua": str(so_thua or ""),
+                    "loai_loi": "CHENH_DIEN_TICH",
+                    "muc_do": "CANH_BAO",
+                    "mo_ta": msg,
+                })
 
         parcels.append({
             "geometry": poly,
@@ -267,9 +356,81 @@ def build_cadastral_parcels(
             "so_thua": so_thua,
             "dien_tich_pl": final_dien_tich_pl,
             "dien_tich_geom": area_geom,
+            "chenh_lech_dt": chenh_lech_dt,
             "loai_dat": loai_dat,
             "chu_su_dung": chu_su_dung,
             "dia_chi": dia_chi,
+            "ghi_chu_qa": "; ".join(parcel_notes),
         })
 
-    return parcels
+    for lbl_idx, lbl in enumerate(labels):
+        if lbl_idx in matched_label_indices or lbl.get("level") != divider_level:
+            continue
+        txt = lbl["text"].strip()
+        txt_lower = txt.lower()
+        if txt_lower in BUILDING_CODES or any(txt_lower.startswith(kw) for kw in INFRA_PREFIXES):
+            continue
+        is_parcel_num = txt.isdigit()
+        if not is_parcel_num and "/" in txt:
+            c_st, _, _ = parse_composite_label(txt)
+            is_parcel_num = bool(c_st)
+        if is_parcel_num:
+            qa_issues.append({
+                "geometry": lbl["point"],
+                "so_to": so_to,
+                "so_thua": txt,
+                "loai_loi": "NHAN_MO_COI",
+                "muc_do": "CANH_BAO",
+                "mo_ta": f"Nhãn số thửa '{txt}' nằm ngoài vùng khép kín (nghi ranh hở)",
+            })
+
+    for idx, rec in enumerate(pol_records):
+        if idx in used_pol_indices:
+            continue
+        c_pt = Point(rec["centroid"])
+        qa_issues.append({
+            "geometry": c_pt,
+            "so_to": so_to,
+            "so_thua": "",
+            "loai_loi": "POL_KHONG_KHOP",
+            "muc_do": "THONG_TIN",
+            "mo_ta": f"Bản ghi POL '{rec.get('chu_su_dung') or idx}' không khớp thửa khép kín",
+        })
+
+    buildings = _build_buildings(building_lines, building_labels, parcels, so_to)
+
+    return {
+        "parcels": parcels,
+        "buildings": buildings,
+        "dimensions": dimensions,
+        "qa_issues": qa_issues,
+        "stats": {
+            "so_to": so_to,
+            "parcels": len(parcels),
+            "buildings": len(buildings),
+            "dimensions": len(dimensions),
+            "qa_issues": len(qa_issues),
+        },
+    }
+
+
+def build_cadastral_parcels(
+    dgn_path: str,
+    pol_path: str | None = None,
+    min_area: float = 1.0,
+    max_area: float = 10000000.0,
+    snap_tolerance: float = 0.0,
+    boundary_level: int = 10,
+    divider_level: int = 13,
+) -> list[dict[str, Any]]:
+    """Backward-compatible wrapper returning only the parcels list."""
+    dataset = build_cadastral_dataset(
+        dgn_path=dgn_path,
+        pol_path=pol_path,
+        min_area=min_area,
+        max_area=max_area,
+        snap_tolerance=snap_tolerance,
+        boundary_level=boundary_level,
+        divider_level=divider_level,
+    )
+    return dataset["parcels"]

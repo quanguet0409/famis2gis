@@ -1,43 +1,42 @@
-# Famis DGN to GIS — QGIS Plugin & Standalone Engine
+# Famis DGN to GIS — QGIS Plugin & Standalone Engine (v1.1.0)
 
-[![QGIS](https://img.shields.io/badge/QGIS-3.16%2B-green.svg)](https://plugins.qgis.org/)
+[![QGIS](https://img.shields.io/badge/QGIS-3.16%20--%204.x-green.svg)](https://plugins.qgis.org/)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://python.org)
 
-**Famis DGN to GIS** là công cụ chuyển đổi tự động bản đồ địa chính Việt Nam từ định dạng MicroStation Famis (`.DGN` v7/v8 và `.POL`) sang định dạng GIS (`.gpkg` GeoPackage và `.shp` Shapefile) chuẩn hệ tọa độ **VN-2000** và mã hóa tiếng Việt **UTF-8**.
+**Famis DGN to GIS** là bộ công cụ chuyển đổi và kiểm tra bản đồ địa chính Việt Nam từ định dạng MicroStation Famis (`.DGN` v7/v8 và `.POL`) sang GIS (`.gpkg`, `.shp`), bảng kê Excel/CSV và Google Earth KML/KMZ chuẩn hệ tọa độ **VN-2000** và tiếng Việt **Unicode UTF-8**.
 
 ---
 
-## Tính năng nổi bật
-- **Hỗ trợ DGN v8:** Đọc trực tiếp các file DGN v8 (OLE2 Compound Document) qua engine `ezdgn`, không phụ thuộc vào driver thương mại ODA Teigha của GDAL.
-- **Tự động đóng vùng thửa đất (Polygonize):** Nối ranh từ Level 10 thành các MultiPolygon hoàn chỉnh, lọc bỏ chi tiết rác.
-- **Phân loại nhãn thửa thông minh:** Nhận diện vạch phân số Level 13 để phân tách chính xác số thửa, diện tích pháp lý và mã loại đất (`ONT`, `LUC`, `CLN`, `DGT`...).
-- **Giải mã nhị phân `.POL`:** Đọc dữ liệu từ file topology Famis `.POL`, chuyển đổi bảng mã **TCVN3 (ABC) sang Unicode UTF-8**, gán tên chủ sử dụng và địa chỉ thôn xóm vào bảng thuộc tính.
-- **Hệ tọa độ VN-2000:** Tự động gán kinh tuyến trục nội bộ tỉnh (mặc định TM-3 Hưng Yên EPSG:9210 hoặc tùy chọn 63 tỉnh/thành).
+## Tính năng nổi bật (v1.1.0)
+- **Đọc trực tiếp DGN v7/v8:** Sử dụng engine `ezdgn`, không phụ thuộc driver thương mại ODA Teigha của GDAL.
+- **Bảng chọn VN-2000 đầy đủ:** Hỗ trợ **34 tỉnh/thành mới** (theo Thông tư `24/2025/TT-BNNMT`) và **63 tỉnh/thành cũ** cùng tùy chọn EPSG tùy chỉnh; chuẩn hóa tham số `+towgs84` khớp `proj.db`.
+- **Chuyển đổi hàng loạt thư mục DGN/POL:** Tự động quét thư mục DGN, ghép file `.POL` cùng tên, hỗ trợ gộp toàn xã thành 1 GeoPackage duy nhất hoặc xuất từng tờ riêng.
+- **Tách lớp phụ trợ & Kiểm lỗi QA/QC:**
+  - Lớp thửa đất (`parcels`, Level 10/13) + giải mã TCVN3 tên chủ sử dụng & địa chỉ từ `.POL`.
+  - Lớp nhà / công trình (`buildings`, Level 14/15).
+  - Lớp kích thước cạnh (`dimensions`, Level 57).
+  - Lớp cảnh báo QA/QC (`qa_issues`): thiếu số thửa, chênh diện tích > 5%, nhãn mồ côi, bản ghi `.POL` không khớp.
+- **Tự động tô màu & nhãn QML:** Tô màu theo mã loại đất (`ONT`, `ODT`, `LUC`, `CLN`, `DGT`, `SON`...) và nhãn 2 dòng (`số thửa / diện tích + loại đất`), lưu sẵn vào GeoPackage `layer_styles` và file `.qml`.
+- **Basemap đối soát:** Menu **Địa chính Famis -> Basemap đối soát** nạp nhanh Google Satellite, Google Hybrid, Google Maps, OpenStreetMap, Esri World Imagery.
+- **Xuất Excel / CSV & Google Earth:** Xuất `.xlsx` (2 sheet: Danh sách thửa & Tổng hợp loại đất), `.csv` UTF-8 BOM, và `.kmz`/`.kml` WGS84 kèm popup thông tin thửa.
 
 ---
 
 ## Cài đặt trên QGIS
-1. Tải file `famis2gis.zip` từ trang [Releases](https://github.com/quanguet0409/famis2gis/releases) hoặc Chợ QGIS Plugins.
-2. Mở QGIS $\rightarrow$ **Plugins** $\rightarrow$ **Manage and Install Plugins...**
-3. Chọn tab **Install from ZIP** $\rightarrow$ Chọn file `famis2gis.zip` $\rightarrow$ Bấm **Install Plugin**.
+1. Tải file `famis2gis.zip` từ trang [Releases](https://github.com/quanguet0409/famis2gis/releases) hoặc QGIS Plugins Repository.
+2. Mở QGIS -> **Plugins** -> **Manage and Install Plugins...** -> **Install from ZIP**.
+3. Chọn `famis2gis.zip` -> **Install Plugin**.
 
----
-
-## Cài đặt thư viện phụ trợ
-Plugin yêu cầu thư viện Python `ezdgn`:
+## Thư viện phụ trợ
 ```bash
-pip install ezdgn
+pip install ezdgn openpyxl
 ```
-
----
 
 ## Sử dụng từ dòng lệnh (CLI)
 ```bash
-python -m famis2gis.cli path/to/dc63.DGN --pol path/to/dc63.POL -o output/ --epsg 9210
+python -m famis2gis.cli path/to/dgn_dir --pol path/to/pol_dir -o output/ --epsg 9209 --merge --aux --qa --excel --kml
 ```
-
----
 
 ## Tác giả & Bản quyền
 - **Tác giả:** quanguet0409
