@@ -5,8 +5,8 @@ import os
 import glob
 import sys
 
-from famis2gis.parcel_builder import build_cadastral_dataset
-from famis2gis.exporter import (
+from .parcel_builder import build_cadastral_dataset
+from .exporter import (
     export_to_gpkg,
     export_to_shp,
     export_dataset_to_gpkg,

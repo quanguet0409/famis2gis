@@ -6,10 +6,11 @@ import sys
 from shapely import wkb as shapely_wkb
 
 _module_dir = os.path.dirname(os.path.abspath(__file__))
-_parent_dir = os.path.dirname(_module_dir)
-for _cand in (_module_dir, _parent_dir):
-    if _cand not in sys.path:
-        sys.path.insert(0, _cand)
+_has_bundled_core = os.path.isdir(os.path.join(_module_dir, "famis2gis"))
+if not _has_bundled_core:
+    _parent_dir = os.path.dirname(_module_dir)
+    if _parent_dir not in sys.path:
+        sys.path.insert(0, _parent_dir)
 
 from qgis.core import (
     QgsProcessing,
@@ -19,7 +20,10 @@ from qgis.core import (
     QgsProcessingParameterVectorLayer,
 )
 
-from famis2gis.exporter import export_to_kml_kmz
+if _has_bundled_core and __package__:
+    from .famis2gis.exporter import export_to_kml_kmz
+else:
+    from famis2gis.exporter import export_to_kml_kmz
 
 logger = logging.getLogger(__name__)
 

@@ -5,7 +5,7 @@ import struct
 import re
 import logging
 from typing import Any
-from famis2gis.tcvn3 import decode_tcvn3
+from .tcvn3 import decode_tcvn3
 
 logger = logging.getLogger(__name__)
 

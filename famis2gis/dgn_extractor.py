@@ -5,7 +5,7 @@ import logging
 from typing import Any
 import ezdgn
 from shapely.geometry import LineString, Point
-from famis2gis.tcvn3 import decode_tcvn3
+from .tcvn3 import decode_tcvn3
 
 logger = logging.getLogger(__name__)
 

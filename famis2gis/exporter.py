@@ -12,7 +12,7 @@ from osgeo import ogr, osr
 def _xml_escape(text: str) -> str:
     return html.escape(str(text), quote=True)
 
-from famis2gis.vn2000 import get_vn2000_srs
+from .vn2000 import get_vn2000_srs
 
 
 def _write_polygon_layer(

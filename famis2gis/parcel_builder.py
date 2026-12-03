@@ -7,8 +7,8 @@ from typing import Any
 from shapely.ops import polygonize, unary_union
 from shapely.geometry import Polygon, MultiPolygon, Point, box
 
-from famis2gis.dgn_extractor import extract_dgn_elements
-from famis2gis.pol_reader import read_pol_file
+from .dgn_extractor import extract_dgn_elements
+from .pol_reader import read_pol_file
 
 logger = logging.getLogger(__name__)
 

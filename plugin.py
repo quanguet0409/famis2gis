@@ -12,12 +12,8 @@ except ImportError:
 from qgis.PyQt.QtWidgets import QMenu
 from qgis.core import QgsApplication
 
-try:
-    from .basemap import BASEMAP_SOURCES, add_basemap
-    from .provider import FamisProvider
-except ImportError:
-    from basemap import BASEMAP_SOURCES, add_basemap
-    from provider import FamisProvider
+from .basemap import BASEMAP_SOURCES, add_basemap
+from .provider import FamisProvider
 
 
 class Famis2GisPlugin:

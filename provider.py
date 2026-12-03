@@ -4,16 +4,10 @@ import os
 from qgis.PyQt.QtGui import QIcon
 from qgis.core import QgsProcessingProvider
 
-try:
-    from .famis2gis_alg import FamisToGisAlgorithm
-    from .famis_batch_alg import FamisBatchToGisAlgorithm
-    from .famis_export_excel_alg import FamisExportExcelAlgorithm
-    from .famis_export_kml_alg import FamisExportKmlAlgorithm
-except ImportError:
-    from famis2gis_alg import FamisToGisAlgorithm
-    from famis_batch_alg import FamisBatchToGisAlgorithm
-    from famis_export_excel_alg import FamisExportExcelAlgorithm
-    from famis_export_kml_alg import FamisExportKmlAlgorithm
+from .famis2gis_alg import FamisToGisAlgorithm
+from .famis_batch_alg import FamisBatchToGisAlgorithm
+from .famis_export_excel_alg import FamisExportExcelAlgorithm
+from .famis_export_kml_alg import FamisExportKmlAlgorithm
 
 
 class FamisProvider(QgsProcessingProvider):

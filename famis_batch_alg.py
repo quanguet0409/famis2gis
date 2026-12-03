@@ -5,10 +5,11 @@ import os
 import sys
 
 _module_dir = os.path.dirname(os.path.abspath(__file__))
-_parent_dir = os.path.dirname(_module_dir)
-for _cand in (_module_dir, _parent_dir):
-    if _cand not in sys.path:
-        sys.path.insert(0, _cand)
+_has_bundled_core = os.path.isdir(os.path.join(_module_dir, "famis2gis"))
+if not _has_bundled_core:
+    _parent_dir = os.path.dirname(_module_dir)
+    if _parent_dir not in sys.path:
+        sys.path.insert(0, _parent_dir)
 
 from qgis.core import (
     QgsProcessingAlgorithm,
@@ -20,14 +21,16 @@ from qgis.core import (
     QgsProcessingParameterString,
 )
 
-from famis2gis.exporter import export_dataset_to_gpkg, export_to_gpkg
-from famis2gis.parcel_builder import build_cadastral_dataset
-from famis2gis.vn2000 import get_province_labels, resolve_vn2000_epsg
+if _has_bundled_core and __package__:
+    from .famis2gis.exporter import export_dataset_to_gpkg, export_to_gpkg
+    from .famis2gis.parcel_builder import build_cadastral_dataset
+    from .famis2gis.vn2000 import get_province_labels, resolve_vn2000_epsg
+else:
+    from famis2gis.exporter import export_dataset_to_gpkg, export_to_gpkg
+    from famis2gis.parcel_builder import build_cadastral_dataset
+    from famis2gis.vn2000 import get_province_labels, resolve_vn2000_epsg
 
-try:
-    from .famis2gis_alg import _extract_epsg_from_crs, _style_and_register_gpkg_layers
-except ImportError:
-    from famis2gis_alg import _extract_epsg_from_crs, _style_and_register_gpkg_layers
+from .famis2gis_alg import _extract_epsg_from_crs, _style_and_register_gpkg_layers
 
 
 def _collect_dgn_files(dgn_dir: str) -> list[str]:

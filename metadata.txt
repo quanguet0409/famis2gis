@@ -4,8 +4,10 @@ qgisMinimumVersion=3.16
 qgisMaximumVersion=4.99
 description=Convert Vietnamese cadastral maps (MicroStation Famis DGN v7/v8 and POL files) to GIS GeoPackage, Shapefile, Excel/CSV, and KML/KMZ with VN-2000 CRS, QML styling, QA/QC, and basemaps.
 about=Famis DGN to GIS is a specialized toolkit for Vietnamese cadastral and GIS workflows. It parses MicroStation DGN v7/v8 layers via ezdgn, polygonizes parcel boundaries (Level 10), extracts building footprints (Level 14/15) and edge dimensions (Level 57), classifies parcel labels (Level 13), decodes binary Famis .POL records (TCVN3 to Unicode UTF-8), runs cadastral QA/QC checks, supports all 34 new (2025) and 63 legacy VN-2000 provincial projections, applies Vietnamese land-use QML styles, loads verification basemaps, and exports batch GeoPackage, Excel (.xlsx), CSV, and Google Earth KML/KMZ.
-version=1.1.0
-changelog=1.1.0:
+version=1.1.1
+changelog=1.1.1:
+ - Fixed ModuleNotFoundError when loading bundled famis2gis core inside QGIS plugins directory
+1.1.0:
  - Added VN-2000 selector for 34 new provinces (TT 24/2025/TT-BNNMT) and 63 legacy provinces + fixed towgs84 rotation signs
  - Added batch folder DGN/POL conversion with whole-commune GeoPackage merge
  - Added automatic Vietnamese land-use QML styling and 2-line parcel labels
