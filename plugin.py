@@ -59,6 +59,8 @@ class Famis2GisPlugin:
         alg_entries = [
             ("Chuyển đổi 1 tờ DGN/POL -> GIS", "famis2gis:famis_to_gis", True),
             ("Chuyển đổi hàng loạt thư mục DGN/POL", "famis2gis:famis_batch_to_gis", True),
+            ("Kiểm tra Topology địa chính", "famis2gis:famis_check_topology", True),
+            ("Sửa lỗi Topology địa chính", "famis2gis:famis_fix_topology", True),
             ("Xuất bảng kê Excel / CSV", "famis2gis:famis_export_excel", False),
             ("Xuất Google Earth (KML / KMZ)", "famis2gis:famis_export_kml", False),
         ]

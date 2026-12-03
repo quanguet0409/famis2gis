@@ -2,10 +2,18 @@
 name=Famis DGN to GIS
 qgisMinimumVersion=3.16
 qgisMaximumVersion=4.99
-description=Convert Vietnamese cadastral maps (MicroStation Famis DGN v7/v8 and POL files) to GIS GeoPackage, Shapefile, Excel/CSV, and KML/KMZ with VN-2000 CRS, QML styling, QA/QC, and basemaps.
-about=Famis DGN to GIS is a specialized toolkit for Vietnamese cadastral and GIS workflows. It parses MicroStation DGN v7/v8 layers via ezdgn, polygonizes parcel boundaries (Level 10), extracts building footprints (Level 14/15) and edge dimensions (Level 57), classifies parcel labels (Level 13), decodes binary Famis .POL records (TCVN3 to Unicode UTF-8), runs cadastral QA/QC checks, supports all 34 new (2025) and 63 legacy VN-2000 provincial projections, applies Vietnamese land-use QML styles, loads verification basemaps, and exports batch GeoPackage, Excel (.xlsx), CSV, and Google Earth KML/KMZ.
-version=1.1.1
-changelog=1.1.1:
+description=Convert Vietnamese cadastral maps (MicroStation Famis DGN v7/v8 and POL files) to GIS GeoPackage, Shapefile, Excel/CSV, and KML/KMZ with VN-2000 CRS, QML styling, QA/QC, cadastral topology check & auto-repair, and basemaps.
+about=Famis DGN to GIS is a specialized toolkit for Vietnamese cadastral and GIS workflows. It parses MicroStation DGN v7/v8 layers via ezdgn, checks and repairs line topology (undershoots, overshoots, duplicate lines) before polygonizing parcel boundaries (Level 10), extracts building footprints (Level 14/15) and edge dimensions (Level 57), classifies parcel labels (Level 13), decodes binary Famis .POL records (TCVN3 to Unicode UTF-8), runs 12 cadastral polygon topology checks and safe priority-based auto-repair (invalid geometry, duplicate vertices/parcels, overlaps, internal gaps, slivers), exports 3-layer topology issue GeoPackages with QML styles and Before/After Excel/HTML reports, supports all 34 new (2025) and 63 legacy VN-2000 provincial projections, applies Vietnamese land-use QML styles, loads verification basemaps, and exports batch GeoPackage, Excel (.xlsx), CSV, and Google Earth KML/KMZ.
+version=1.2.0
+changelog=1.2.0:
+ - Added 2-tier cadastral topology engine (Line + Polygon) for Famis DGN/POL and any QGIS polygon layer
+ - Added line topology check & repair (undershoot ray-snap, mutual corner intersection, overshoot trim, duplicate line removal)
+ - Added 12 parcel topology checks (invalid geometry, duplicate geometry, overlaps, internal gaps, slivers, duplicate/missing parcel IDs, duplicate vertices, micro-segments, acute angles, building crossing parcel boundary, area mismatch)
+ - Added safe priority-based polygon auto-repair preserving original attributes and parcel priority (so_thua, chu_su_dung, dien_tich_pl, loai_dat)
+ - Added 2 new Processing tools & toolbar buttons: Kiểm tra Topology địa chính & Sửa lỗi Topology địa chính
+ - Added FIX_TOPOLOGY, SNAP_TOLERANCE, and EXPORT_TOPO_REPORT options to single & batch DGN/POL converters (including cross-sheet merge repair)
+ - Added 3-layer topology issue GeoPackage export (topo_points, topo_lines, topo_polygons) with QML styles and Before/After Excel/HTML reports
+1.1.1:
  - Fixed ModuleNotFoundError when loading bundled famis2gis core inside QGIS plugins directory
 1.1.0:
  - Added VN-2000 selector for 34 new provinces (TT 24/2025/TT-BNNMT) and 63 legacy provinces + fixed towgs84 rotation signs
@@ -19,10 +27,10 @@ author=quanguet0409
 email=quangpm.09@gmail.com
 repository=https://github.com/quanguet0409/famis2gis
 tracker=https://github.com/quanguet0409/famis2gis/issues
-tags=vietnam,cadastral,famis,dgn,pol,vn2000,tcvn3,unicode,parcels,land,kml,excel
+tags=vietnam,cadastral,famis,dgn,pol,vn2000,tcvn3,unicode,parcels,land,kml,excel,topology
 homepage=https://github.com/quanguet0409/famis2gis
 category=Vector
-experimental=False
+experimental=True
 deprecated=False
 icon=icon.png
-external_dependencies=ezdgn>=0.3.0,openpyxl>=3.0.0
+external_dependencies=ezdgn>=0.3.0,openpyxl>=3.0.0,shapely>=2.0.0

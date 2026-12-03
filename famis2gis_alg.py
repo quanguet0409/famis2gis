@@ -19,19 +19,33 @@ from qgis.core import (
     QgsProcessingParameterCrs,
     QgsProcessingParameterEnum,
     QgsProcessingParameterFile,
+    QgsProcessingParameterNumber,
     QgsProcessingParameterVectorDestination,
     QgsVectorLayer,
 )
 
 if _has_bundled_core and __package__:
-    from .famis2gis.exporter import export_dataset_to_gpkg, export_to_gpkg
+    from .famis2gis.exporter import (
+        export_dataset_to_gpkg,
+        export_to_gpkg,
+        export_topology_issues_to_gpkg,
+        export_topology_report_excel,
+        export_topology_report_html,
+    )
     from .famis2gis.parcel_builder import build_cadastral_dataset
     from .famis2gis.vn2000 import get_province_labels, resolve_vn2000_epsg
 else:
-    from famis2gis.exporter import export_dataset_to_gpkg, export_to_gpkg
+    from famis2gis.exporter import (
+        export_dataset_to_gpkg,
+        export_to_gpkg,
+        export_topology_issues_to_gpkg,
+        export_topology_report_excel,
+        export_topology_report_html,
+    )
     from famis2gis.parcel_builder import build_cadastral_dataset
     from famis2gis.vn2000 import get_province_labels, resolve_vn2000_epsg
 
+from .famis_check_topology_alg import style_and_register_topo_gpkg
 from .qml_style import (
     apply_buildings_style,
     apply_cadastral_style,
@@ -117,6 +131,9 @@ class FamisToGisAlgorithm(QgsProcessingAlgorithm):
     CRS = "CRS"
     INCLUDE_AUX = "INCLUDE_AUX"
     INCLUDE_QA = "INCLUDE_QA"
+    FIX_TOPOLOGY = "FIX_TOPOLOGY"
+    SNAP_TOLERANCE = "SNAP_TOLERANCE"
+    EXPORT_TOPO_REPORT = "EXPORT_TOPO_REPORT"
     APPLY_STYLE = "APPLY_STYLE"
     OUTPUT = "OUTPUT"
 
@@ -195,6 +212,29 @@ class FamisToGisAlgorithm(QgsProcessingAlgorithm):
         )
         self.addParameter(
             QgsProcessingParameterBoolean(
+                self.FIX_TOPOLOGY,
+                self.tr("Tự động kiểm tra & sửa lỗi Topology (đầu ranh hở, chồng lấn, khe hở)"),
+                defaultValue=False,
+            )
+        )
+        self.addParameter(
+            QgsProcessingParameterNumber(
+                self.SNAP_TOLERANCE,
+                self.tr("Ngưỡng bắt dính đầu ranh hở khi sửa Topology (m)"),
+                type=QgsProcessingParameterNumber.Type.Double,
+                defaultValue=0.5,
+                minValue=0.0,
+            )
+        )
+        self.addParameter(
+            QgsProcessingParameterBoolean(
+                self.EXPORT_TOPO_REPORT,
+                self.tr("Xuất lớp lỗi & báo cáo đối soát Topology (GPKG/Excel/HTML)"),
+                defaultValue=False,
+            )
+        )
+        self.addParameter(
+            QgsProcessingParameterBoolean(
                 self.APPLY_STYLE,
                 self.tr("Tự động tô màu loại đất & nhãn thửa (QML + GeoPackage style)"),
                 defaultValue=True,
@@ -215,6 +255,9 @@ class FamisToGisAlgorithm(QgsProcessingAlgorithm):
         crs = self.parameterAsCrs(parameters, self.CRS, context)
         include_aux = self.parameterAsBoolean(parameters, self.INCLUDE_AUX, context)
         include_qa = self.parameterAsBoolean(parameters, self.INCLUDE_QA, context)
+        fix_topology = self.parameterAsBoolean(parameters, self.FIX_TOPOLOGY, context)
+        snap_tol = self.parameterAsDouble(parameters, self.SNAP_TOLERANCE, context)
+        export_topo_report = self.parameterAsBoolean(parameters, self.EXPORT_TOPO_REPORT, context)
         apply_style = self.parameterAsBoolean(parameters, self.APPLY_STYLE, context)
         output_path = self.parameterAsOutputLayer(parameters, self.OUTPUT, context)
 
@@ -228,7 +271,12 @@ class FamisToGisAlgorithm(QgsProcessingAlgorithm):
         if pol_path and os.path.exists(pol_path):
             feedback.pushInfo(f"Đọc dữ liệu chủ sử dụng từ POL: {pol_path}")
 
-        dataset = build_cadastral_dataset(dgn_path, pol_path=pol_path or None)
+        dataset = build_cadastral_dataset(
+            dgn_path,
+            pol_path=pol_path or None,
+            snap_tolerance=snap_tol if fix_topology else 0.0,
+            fix_topology=fix_topology,
+        )
         stats = dataset["stats"]
         feedback.pushInfo(
             f"Kết quả: {stats['parcels']} thửa, {stats['buildings']} nhà, "
@@ -255,6 +303,14 @@ class FamisToGisAlgorithm(QgsProcessingAlgorithm):
             context=context,
             register_parcels=False,
         )
+
+        if fix_topology and export_topo_report and dataset.get("topo_report"):
+            stem = os.path.splitext(output_path)[0]
+            topo_gpkg = f"{stem}_topo_issues.gpkg"
+            export_topology_issues_to_gpkg(dataset.get("topo_issues", []), topo_gpkg, epsg=epsg)
+            style_and_register_topo_gpkg(topo_gpkg, apply_style, context, label_prefix="Lỗi Topo còn lại")
+            export_topology_report_excel(dataset["topo_report"], f"{stem}_topo_report.xlsx")
+            export_topology_report_html(dataset["topo_report"], f"{stem}_topo_report.html")
 
         feedback.pushInfo(f"Đã xuất GeoPackage: {output_path}")
         return {self.OUTPUT: output_path}

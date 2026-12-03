@@ -5,6 +5,7 @@ from qgis.PyQt.QtGui import QColor, QFont
 from qgis.core import (
     QgsCategorizedSymbolRenderer,
     QgsFillSymbol,
+    QgsLineSymbol,
     QgsMapLayer,
     QgsMarkerSymbol,
     QgsPalLayerSettings,
@@ -239,11 +240,132 @@ def persist_layer_style(layer: QgsVectorLayer, qml_path: str | None = None) -> b
     return bool(saved_db or saved_qml)
 
 
+def apply_topo_points_style(layer: QgsVectorLayer) -> bool:
+    """Apply categorized symbology for point topology issues."""
+    if layer is None or not layer.isValid():
+        return False
+
+    specs = [
+        ("DANGLE_UNDERSHOOT", "circle", "#e53935", "3.4", "Đầu ranh hở (Undershoot)"),
+        ("DANGLE_OPEN", "triangle", "#fb8c00", "3.0", "Đầu ranh hở tự do"),
+        ("DINH_TRUNG", "diamond", "#8e24aa", "2.6", "Đỉnh trùng lặp"),
+        ("CANH_SIEU_NGAN", "square", "#1e88e5", "2.6", "Cạnh siêu ngắn"),
+        ("GOC_NHON", "cross2", "#00897b", "2.8", "Góc nhọn bất thường"),
+        ("TRUNG_SO_THUA", "star", "#d81b60", "3.4", "Trùng số thửa"),
+        ("THIEU_SO_THUA", "circle", "#ffb300", "2.8", "Thiếu số thửa"),
+        ("CHENH_DIEN_TICH", "triangle", "#f4511e", "3.0", "Chênh diện tích"),
+        ("MICRO_SEGMENT", "square", "#546e7a", "2.4", "Đoạn siêu ngắn"),
+        ("", "circle", "#fdd835", "2.4", "Lỗi điểm khác"),
+    ]
+    categories = [
+        QgsRendererCategory(
+            code,
+            QgsMarkerSymbol.createSimple(
+                {"name": shape, "color": color, "outline_color": "#ffffff", "size": size}
+            ),
+            label_vi,
+        )
+        for code, shape, color, size, label_vi in specs
+    ]
+    layer.setRenderer(QgsCategorizedSymbolRenderer("loai_loi", categories))
+
+    pal = QgsPalLayerSettings()
+    pal.fieldName = 'concat("loai_loi", if("so_thua" != \'\', concat(\' (\', "so_thua", \')\'), \'\'))'
+    pal.isExpression = True
+    pal.placement = QgsPalLayerSettings.Placement.AroundPoint
+    pal.setFormat(_make_text_format(size_pt=7.5, color_hex="#b71c1c", buffer_mm=0.7))
+
+    layer.setLabeling(QgsVectorLayerSimpleLabeling(pal))
+    layer.setLabelsEnabled(True)
+    layer.triggerRepaint()
+    return True
+
+
+def apply_topo_lines_style(layer: QgsVectorLayer) -> bool:
+    """Apply categorized symbology for line topology issues."""
+    if layer is None or not layer.isValid():
+        return False
+
+    categories = [
+        QgsRendererCategory(
+            "DANGLE_OVERSHOOT",
+            QgsLineSymbol.createSimple({"color": "#e53935", "width": "0.9"}),
+            "Đoạn râu thò thừa (Overshoot)",
+        ),
+        QgsRendererCategory(
+            "DUPLICATE_LINE",
+            QgsLineSymbol.createSimple({"color": "#8e24aa", "width": "0.8", "line_style": "dash"}),
+            "Đoạn ranh trùng lặp",
+        ),
+        QgsRendererCategory(
+            "",
+            QgsLineSymbol.createSimple({"color": "#fb8c00", "width": "0.7"}),
+            "Lỗi đường khác",
+        ),
+    ]
+    layer.setRenderer(QgsCategorizedSymbolRenderer("loai_loi", categories))
+
+    pal = QgsPalLayerSettings()
+    pal.fieldName = "loai_loi"
+    pal.isExpression = False
+    pal.placement = QgsPalLayerSettings.Placement.Line
+    pal.setFormat(_make_text_format(size_pt=7.5, color_hex="#880e4f", buffer_mm=0.7))
+
+    layer.setLabeling(QgsVectorLayerSimpleLabeling(pal))
+    layer.setLabelsEnabled(True)
+    layer.triggerRepaint()
+    return True
+
+
+def apply_topo_polygons_style(layer: QgsVectorLayer) -> bool:
+    """Apply categorized symbology for polygon topology issues."""
+    if layer is None or not layer.isValid():
+        return False
+
+    specs = [
+        ("CHONG_LAN", "229,57,53,110", "#b71c1c", "0.5", "Chồng lấn thửa đất"),
+        ("TRUNG_HINH_HOC", "216,27,96,110", "#880e4f", "0.5", "Trùng hình học"),
+        ("KHE_HO", "255,179,0,120", "#e65100", "0.5", "Khe hở nội bộ"),
+        ("THUA_MANH", "142,36,170,110", "#4a148c", "0.5", "Thửa mảnh / rác"),
+        ("LOI_HINH_HOC", "198,40,40,120", "#7f0000", "0.6", "Hình học không hợp lệ"),
+        ("NHA_VUOT_RANH", "30,136,229,110", "#0d47a1", "0.5", "Nhà vượt ranh thửa"),
+        ("", "251,140,0,100", "#e65100", "0.4", "Lỗi vùng khác"),
+    ]
+    categories = [
+        QgsRendererCategory(
+            code,
+            QgsFillSymbol.createSimple(
+                {"color": fill_rgba, "outline_color": outline_hex, "outline_width": width}
+            ),
+            label_vi,
+        )
+        for code, fill_rgba, outline_hex, width, label_vi in specs
+    ]
+    layer.setRenderer(QgsCategorizedSymbolRenderer("loai_loi", categories))
+
+    pal = QgsPalLayerSettings()
+    pal.fieldName = 'concat("loai_loi", \' (\', round("gia_tri", 2), \')\')'
+    pal.isExpression = True
+    pal.placement = QgsPalLayerSettings.Placement.OverPoint
+    pal.setFormat(_make_text_format(size_pt=7.5, color_hex="#7f0000", buffer_mm=0.7))
+
+    layer.setLabeling(QgsVectorLayerSimpleLabeling(pal))
+    layer.setLabelsEnabled(True)
+    layer.triggerRepaint()
+    return True
+
+
 def apply_style_by_layer_name(layer: QgsMapLayer) -> bool:
     """Dispatch appropriate cadastral style based on layer name."""
     if not isinstance(layer, QgsVectorLayer) or not layer.isValid():
         return False
     lname = layer.name().lower()
+    if "topo_point" in lname:
+        return apply_topo_points_style(layer)
+    if "topo_line" in lname:
+        return apply_topo_lines_style(layer)
+    if "topo_polygon" in lname:
+        return apply_topo_polygons_style(layer)
     if "building" in lname:
         return apply_buildings_style(layer)
     if "dimension" in lname:

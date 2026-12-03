@@ -6,9 +6,11 @@ import logging
 from typing import Any
 from shapely.ops import polygonize, unary_union
 from shapely.geometry import Polygon, MultiPolygon, Point, box
+from shapely.strtree import STRtree
 
 from .dgn_extractor import extract_dgn_elements
 from .pol_reader import read_pol_file
+from .topology import check_line_topology, fix_line_topology, fix_parcel_topology
 
 logger = logging.getLogger(__name__)
 
@@ -89,23 +91,31 @@ def _build_buildings(
     raw_b_polys = list(polygonize(noded_b))
     buildings: list[dict[str, Any]] = []
 
+    b_lbl_tree = STRtree([lbl["point"] for lbl in building_labels]) if building_labels else None
+    parcel_geoms = [p["geometry"] for p in parcels]
+    parcel_tree = STRtree(parcel_geoms) if parcel_geoms else None
+
     for b_poly in raw_b_polys:
         area_b = round(b_poly.area, 2)
         if area_b < 2.0 or area_b > 50000.0:
             continue
 
         ket_cau = ""
-        for b_lbl in building_labels:
-            if b_poly.contains(b_lbl["point"]) or b_poly.distance(b_lbl["point"]) < 0.5:
-                ket_cau = b_lbl["text"].strip()
-                break
+        if b_lbl_tree is not None:
+            for lbl_idx_raw in b_lbl_tree.query(b_poly.buffer(0.5)):
+                b_lbl = building_labels[int(lbl_idx_raw)]
+                if b_poly.contains(b_lbl["point"]) or b_poly.distance(b_lbl["point"]) < 0.5:
+                    ket_cau = b_lbl["text"].strip()
+                    break
 
         parent_so_thua = ""
         rep_pt = b_poly.representative_point()
-        for parcel in parcels:
-            if parcel["geometry"].contains(rep_pt):
-                parent_so_thua = str(parcel.get("so_thua") or "")
-                break
+        if parcel_tree is not None:
+            for p_idx_raw in parcel_tree.query(rep_pt):
+                p_idx = int(p_idx_raw)
+                if parcel_geoms[p_idx].contains(rep_pt):
+                    parent_so_thua = str(parcels[p_idx].get("so_thua") or "")
+                    break
 
         buildings.append({
             "geometry": b_poly,
@@ -128,6 +138,11 @@ def build_cadastral_dataset(
     building_level: int = 14,
     building_label_level: int = 15,
     area_diff_threshold: float = 0.05,
+    fix_topology: bool = False,
+    overshoot_tolerance: float = 0.5,
+    max_overlap_fix_area: float = 50.0,
+    max_gap_area: float = 5.0,
+    max_sliver_area: float = 1.0,
 ) -> dict[str, Any]:
     """
     Build full cadastral dataset: parcels, buildings, dimensions, qa_issues, and stats.
@@ -169,6 +184,8 @@ def build_cadastral_dataset(
             "buildings": [],
             "dimensions": dimensions,
             "qa_issues": [],
+            "topo_issues": [],
+            "topo_report": {},
             "stats": {
                 "so_to": so_to,
                 "parcels": 0,
@@ -178,13 +195,29 @@ def build_cadastral_dataset(
             },
         }
 
-    noded = unary_union(boundary_lines)
-    if snap_tolerance > 0:
-        try:
-            import shapely
-            noded = shapely.snap(noded, noded, snap_tolerance)
-        except (AttributeError, ValueError, TypeError) as err:
-            logger.debug("Shapely snapping skipped: %s", err)
+    line_chk: dict[str, Any] = {"summary": {}}
+    line_fix: dict[str, Any] = {"fix_actions": []}
+    if fix_topology:
+        eff_snap = snap_tolerance if snap_tolerance > 0 else 0.5
+        line_chk = check_line_topology(
+            boundary_lines,
+            snap_tolerance=eff_snap,
+            overshoot_tolerance=overshoot_tolerance,
+        )
+        line_fix = fix_line_topology(
+            boundary_lines,
+            snap_tolerance=eff_snap,
+            overshoot_tolerance=overshoot_tolerance,
+        )
+        noded = unary_union(line_fix["lines"]) if line_fix["lines"] else unary_union(boundary_lines)
+    else:
+        noded = unary_union(boundary_lines)
+        if snap_tolerance > 0:
+            try:
+                import shapely
+                noded = shapely.snap(noded, noded, snap_tolerance)
+            except (AttributeError, ValueError, TypeError) as err:
+                logger.debug("Shapely snapping skipped: %s", err)
     raw_polys = list(polygonize(noded))
 
     parcels: list[dict[str, Any]] = []
@@ -192,18 +225,38 @@ def build_cadastral_dataset(
     used_pol_indices: set[int] = set()
     matched_label_indices: set[int] = set()
 
+    label_tree = STRtree([lbl["point"] for lbl in labels]) if labels else None
+    divider_tree = STRtree(divider_lines) if divider_lines else None
+    pol_pts = [Point(rec["centroid"]) for rec in pol_records] if pol_records else []
+    pol_pt_tree = STRtree(pol_pts) if pol_pts else None
+    pol_boxes: list[Any] = []
+    pol_box_indices: list[int] = []
+    for idx, rec in enumerate(pol_records):
+        b = rec["bbox"]
+        if b[2] > b[0] and b[3] > b[1]:
+            pol_boxes.append(box(b[0], b[1], b[2], b[3]))
+            pol_box_indices.append(idx)
+    pol_box_tree = STRtree(pol_boxes) if pol_boxes else None
+
     for poly in raw_polys:
         area_geom = round(poly.area, 2)
         if area_geom < min_area or area_geom > max_area:
             continue
 
         poly_labels: list[dict[str, Any]] = []
-        for lbl_idx, lbl in enumerate(labels):
-            if poly.contains(lbl["point"]):
-                poly_labels.append(lbl)
-                matched_label_indices.add(lbl_idx)
+        if label_tree is not None:
+            for lbl_idx_raw in sorted(int(x) for x in label_tree.query(poly)):
+                lbl = labels[lbl_idx_raw]
+                if poly.contains(lbl["point"]):
+                    poly_labels.append(lbl)
+                    matched_label_indices.add(lbl_idx_raw)
 
-        poly_dividers = [d for d in divider_lines if poly.intersects(d)]
+        poly_dividers: list[Any] = []
+        if divider_tree is not None:
+            for div_idx_raw in sorted(int(x) for x in divider_tree.query(poly)):
+                d = divider_lines[div_idx_raw]
+                if poly.intersects(d):
+                    poly_dividers.append(d)
 
         so_thua = None
         dien_tich_label = 0.0
@@ -281,34 +334,35 @@ def build_cadastral_dataset(
 
         if pol_records:
             matched_rec = None
-            for idx, rec in enumerate(pol_records):
-                if idx in used_pol_indices:
-                    continue
-                c_pt = Point(rec["centroid"])
-                if poly.contains(c_pt):
-                    matched_rec = rec
-                    used_pol_indices.add(idx)
-                    break
-                if poly.distance(c_pt) < 0.5 and rec["dien_tich_pl"] > 0:
-                    ratio = rec["dien_tich_pl"] / area_geom
-                    if 0.5 <= ratio <= 2.0:
+            if pol_pt_tree is not None:
+                for idx_raw in sorted(int(x) for x in pol_pt_tree.query(poly.buffer(0.5))):
+                    if idx_raw in used_pol_indices:
+                        continue
+                    rec = pol_records[idx_raw]
+                    c_pt = pol_pts[idx_raw]
+                    if poly.contains(c_pt):
                         matched_rec = rec
-                        used_pol_indices.add(idx)
+                        used_pol_indices.add(idx_raw)
                         break
+                    if poly.distance(c_pt) < 0.5 and rec["dien_tich_pl"] > 0:
+                        ratio = rec["dien_tich_pl"] / area_geom
+                        if 0.5 <= ratio <= 2.0:
+                            matched_rec = rec
+                            used_pol_indices.add(idx_raw)
+                            break
 
-            if not matched_rec:
-                for idx, rec in enumerate(pol_records):
+            if not matched_rec and pol_box_tree is not None:
+                for box_pos_raw in sorted(int(x) for x in pol_box_tree.query(poly)):
+                    idx = pol_box_indices[box_pos_raw]
                     if idx in used_pol_indices:
                         continue
-                    b = rec["bbox"]
-                    if b[2] > b[0] and b[3] > b[1]:
-                        rec_box = box(b[0], b[1], b[2], b[3])
-                        if poly.intersects(rec_box):
-                            inter = poly.intersection(rec_box).area
-                            if inter / poly.area > 0.4:
-                                matched_rec = rec
-                                used_pol_indices.add(idx)
-                                break
+                    rec_box = pol_boxes[box_pos_raw]
+                    if poly.intersects(rec_box):
+                        inter = poly.intersection(rec_box).area
+                        if inter / poly.area > 0.4:
+                            matched_rec = pol_records[idx]
+                            used_pol_indices.add(idx)
+                            break
 
             if matched_rec:
                 chu_su_dung = matched_rec["chu_su_dung"]
@@ -399,11 +453,36 @@ def build_cadastral_dataset(
 
     buildings = _build_buildings(building_lines, building_labels, parcels, so_to)
 
+    topo_issues: list[dict[str, Any]] = []
+    topo_report: dict[str, Any] = {}
+    if fix_topology:
+        poly_fix = fix_parcel_topology(
+            parcels,
+            buildings=buildings,
+            max_overlap_fix_area=max_overlap_fix_area,
+            max_gap_area=max_gap_area,
+            max_sliver_area=max_sliver_area,
+            area_diff_threshold=area_diff_threshold,
+        )
+        parcels = poly_fix["parcels"]
+        topo_issues = poly_fix["remaining_issues"]
+        before_merged = dict(line_chk.get("summary") or {})
+        for key, val in (poly_fix.get("before_summary") or {}).items():
+            before_merged[key] = before_merged.get(key, 0) + int(val)
+        topo_report = {
+            "before_summary": before_merged,
+            "after_summary": poly_fix.get("after_summary") or {},
+            "fix_actions": list(line_fix.get("fix_actions") or []) + list(poly_fix.get("fix_actions") or []),
+            "issues": topo_issues,
+        }
+
     return {
         "parcels": parcels,
         "buildings": buildings,
         "dimensions": dimensions,
         "qa_issues": qa_issues,
+        "topo_issues": topo_issues,
+        "topo_report": topo_report,
         "stats": {
             "so_to": so_to,
             "parcels": len(parcels),
@@ -422,6 +501,7 @@ def build_cadastral_parcels(
     snap_tolerance: float = 0.0,
     boundary_level: int = 10,
     divider_level: int = 13,
+    fix_topology: bool = False,
 ) -> list[dict[str, Any]]:
     """Backward-compatible wrapper returning only the parcels list."""
     dataset = build_cadastral_dataset(
@@ -432,5 +512,6 @@ def build_cadastral_parcels(
         snap_tolerance=snap_tolerance,
         boundary_level=boundary_level,
         divider_level=divider_level,
+        fix_topology=fix_topology,
     )
     return dataset["parcels"]

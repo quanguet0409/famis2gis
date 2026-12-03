@@ -18,19 +18,35 @@ from qgis.core import (
     QgsProcessingParameterEnum,
     QgsProcessingParameterFile,
     QgsProcessingParameterFolderDestination,
+    QgsProcessingParameterNumber,
     QgsProcessingParameterString,
 )
 
 if _has_bundled_core and __package__:
-    from .famis2gis.exporter import export_dataset_to_gpkg, export_to_gpkg
+    from .famis2gis.exporter import (
+        export_dataset_to_gpkg,
+        export_to_gpkg,
+        export_topology_issues_to_gpkg,
+        export_topology_report_excel,
+        export_topology_report_html,
+    )
     from .famis2gis.parcel_builder import build_cadastral_dataset
+    from .famis2gis.topology import fix_parcel_topology
     from .famis2gis.vn2000 import get_province_labels, resolve_vn2000_epsg
 else:
-    from famis2gis.exporter import export_dataset_to_gpkg, export_to_gpkg
+    from famis2gis.exporter import (
+        export_dataset_to_gpkg,
+        export_to_gpkg,
+        export_topology_issues_to_gpkg,
+        export_topology_report_excel,
+        export_topology_report_html,
+    )
     from famis2gis.parcel_builder import build_cadastral_dataset
+    from famis2gis.topology import fix_parcel_topology
     from famis2gis.vn2000 import get_province_labels, resolve_vn2000_epsg
 
 from .famis2gis_alg import _extract_epsg_from_crs, _style_and_register_gpkg_layers
+from .famis_check_topology_alg import style_and_register_topo_gpkg
 
 
 def _collect_dgn_files(dgn_dir: str) -> list[str]:
@@ -61,6 +77,9 @@ class FamisBatchToGisAlgorithm(QgsProcessingAlgorithm):
     MERGED_FILENAME = "MERGED_FILENAME"
     INCLUDE_AUX = "INCLUDE_AUX"
     INCLUDE_QA = "INCLUDE_QA"
+    FIX_TOPOLOGY = "FIX_TOPOLOGY"
+    SNAP_TOLERANCE = "SNAP_TOLERANCE"
+    EXPORT_TOPO_REPORT = "EXPORT_TOPO_REPORT"
     APPLY_STYLE = "APPLY_STYLE"
     OUTPUT_DIR = "OUTPUT_DIR"
 
@@ -150,6 +169,29 @@ class FamisBatchToGisAlgorithm(QgsProcessingAlgorithm):
         )
         self.addParameter(
             QgsProcessingParameterBoolean(
+                self.FIX_TOPOLOGY,
+                self.tr("Tự động kiểm tra & sửa lỗi Topology (từng tờ + liên tờ khi gộp)"),
+                defaultValue=False,
+            )
+        )
+        self.addParameter(
+            QgsProcessingParameterNumber(
+                self.SNAP_TOLERANCE,
+                self.tr("Ngưỡng bắt dính đầu ranh hở khi sửa Topology (m)"),
+                type=QgsProcessingParameterNumber.Type.Double,
+                defaultValue=0.5,
+                minValue=0.0,
+            )
+        )
+        self.addParameter(
+            QgsProcessingParameterBoolean(
+                self.EXPORT_TOPO_REPORT,
+                self.tr("Xuất lớp lỗi & báo cáo đối soát Topology (GPKG/Excel/HTML)"),
+                defaultValue=False,
+            )
+        )
+        self.addParameter(
+            QgsProcessingParameterBoolean(
                 self.APPLY_STYLE,
                 self.tr("Tự động tô màu loại đất & nhãn thửa (QML + GeoPackage style)"),
                 defaultValue=True,
@@ -171,6 +213,9 @@ class FamisBatchToGisAlgorithm(QgsProcessingAlgorithm):
         merged_filename = self.parameterAsString(parameters, self.MERGED_FILENAME, context).strip()
         include_aux = self.parameterAsBoolean(parameters, self.INCLUDE_AUX, context)
         include_qa = self.parameterAsBoolean(parameters, self.INCLUDE_QA, context)
+        fix_topology = self.parameterAsBoolean(parameters, self.FIX_TOPOLOGY, context)
+        snap_tol = self.parameterAsDouble(parameters, self.SNAP_TOLERANCE, context)
+        export_topo_report = self.parameterAsBoolean(parameters, self.EXPORT_TOPO_REPORT, context)
         apply_style = self.parameterAsBoolean(parameters, self.APPLY_STYLE, context)
         output_dir = self.parameterAsString(parameters, self.OUTPUT_DIR, context)
 
@@ -188,6 +233,8 @@ class FamisBatchToGisAlgorithm(QgsProcessingAlgorithm):
         feedback.pushInfo(f"Tìm thấy {total} tờ DGN. Hệ tọa độ EPSG:{epsg}.")
 
         merged_dataset = {"parcels": [], "buildings": [], "dimensions": [], "qa_issues": []}
+        merged_before: dict[str, int] = {}
+        merged_actions: list[dict] = []
         auto_load_split = total <= 5
 
         for idx, dgn_path in enumerate(dgn_files):
@@ -197,10 +244,19 @@ class FamisBatchToGisAlgorithm(QgsProcessingAlgorithm):
             pol_path = pol_index.get(stem.lower())
             feedback.pushInfo(f"[{idx + 1}/{total}] Đang xử lý {os.path.basename(dgn_path)}...")
 
-            ds = build_cadastral_dataset(dgn_path, pol_path=pol_path)
+            ds = build_cadastral_dataset(
+                dgn_path,
+                pol_path=pol_path,
+                snap_tolerance=snap_tol if fix_topology else 0.0,
+                fix_topology=fix_topology,
+            )
             if merge_output:
                 for key in merged_dataset:
                     merged_dataset[key].extend(ds[key])
+                if fix_topology and ds.get("topo_report"):
+                    for k, v in (ds["topo_report"].get("before_summary") or {}).items():
+                        merged_before[k] = merged_before.get(k, 0) + int(v)
+                    merged_actions.extend(ds["topo_report"].get("fix_actions") or [])
             else:
                 out_gpkg = os.path.join(output_dir, f"{stem}.gpkg")
                 if include_aux or include_qa:
@@ -224,6 +280,17 @@ class FamisBatchToGisAlgorithm(QgsProcessingAlgorithm):
                         context=context,
                         register_parcels=auto_load_split,
                     )
+                if fix_topology and export_topo_report and ds.get("topo_report"):
+                    topo_gpkg = os.path.join(output_dir, f"{stem}_topo_issues.gpkg")
+                    export_topology_issues_to_gpkg(ds.get("topo_issues", []), topo_gpkg, epsg=epsg)
+                    export_topology_report_excel(
+                        ds["topo_report"],
+                        os.path.join(output_dir, f"{stem}_topo_report.xlsx"),
+                    )
+                    export_topology_report_html(
+                        ds["topo_report"],
+                        os.path.join(output_dir, f"{stem}_topo_report.html"),
+                    )
 
             feedback.setProgress(int(((idx + 1) / total) * 100))
 
@@ -233,6 +300,21 @@ class FamisBatchToGisAlgorithm(QgsProcessingAlgorithm):
             if not merged_filename.lower().endswith(".gpkg"):
                 merged_filename += ".gpkg"
             merged_path = os.path.join(output_dir, merged_filename)
+
+            topo_report_data: dict = {}
+            if fix_topology and merged_dataset["parcels"]:
+                feedback.pushInfo("Đang kiểm tra & sửa lỗi Topology liên tờ sau khi gộp...")
+                cross_fix = fix_parcel_topology(
+                    merged_dataset["parcels"],
+                    buildings=merged_dataset["buildings"],
+                )
+                merged_dataset["parcels"] = cross_fix["parcels"]
+                topo_report_data = {
+                    "before_summary": merged_before or cross_fix["before_summary"],
+                    "after_summary": cross_fix["after_summary"],
+                    "fix_actions": merged_actions + cross_fix["fix_actions"],
+                    "issues": cross_fix["remaining_issues"],
+                }
 
             if include_aux or include_qa:
                 export_dataset_to_gpkg(
@@ -254,6 +336,14 @@ class FamisBatchToGisAlgorithm(QgsProcessingAlgorithm):
                 context=context,
                 register_parcels=True,
             )
+            if fix_topology and export_topo_report and topo_report_data:
+                merged_stem = os.path.splitext(merged_path)[0]
+                topo_gpkg = f"{merged_stem}_topo_issues.gpkg"
+                export_topology_issues_to_gpkg(topo_report_data.get("issues", []), topo_gpkg, epsg=epsg)
+                style_and_register_topo_gpkg(topo_gpkg, apply_style, context, label_prefix="Lỗi Topo liên tờ")
+                export_topology_report_excel(topo_report_data, f"{merged_stem}_topo_report.xlsx")
+                export_topology_report_html(topo_report_data, f"{merged_stem}_topo_report.html")
+
             feedback.pushInfo(
                 f"Đã gộp {len(merged_dataset['parcels'])} thửa từ {total} tờ -> {merged_path}"
             )
