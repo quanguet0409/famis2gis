@@ -1,16 +1,8 @@
 """QGIS Processing Algorithm: Auto-repair cadastral polygon topology."""
 
 import os
-import sys
 
 os.environ.setdefault("OPENPYXL_LXML", "False")
-
-_module_dir = os.path.dirname(os.path.abspath(__file__))
-_has_bundled_core = os.path.isdir(os.path.join(_module_dir, "famis2gis"))
-if not _has_bundled_core:
-    _parent_dir = os.path.dirname(_module_dir)
-    if _parent_dir not in sys.path:
-        sys.path.insert(0, _parent_dir)
 
 from qgis.core import (
     QgsFeature,
@@ -26,34 +18,19 @@ from qgis.core import (
     QgsWkbTypes,
 )
 
-if _has_bundled_core and __package__:
-    from .famis2gis.exporter import (
-        export_topology_issues_to_gpkg,
-        export_topology_report_excel,
-        export_topology_report_html,
-    )
-    from .famis2gis.topology import fix_parcel_topology
-    from .famis_check_topology_alg import (
-        extract_epsg_from_crs,
-        qgis_layer_to_building_dicts,
-        qgis_layer_to_parcel_dicts,
-        style_and_register_topo_gpkg,
-    )
-    from .qml_style import apply_cadastral_style, persist_layer_style
-else:
-    from famis2gis.exporter import (
-        export_topology_issues_to_gpkg,
-        export_topology_report_excel,
-        export_topology_report_html,
-    )
-    from famis2gis.topology import fix_parcel_topology
-    from qgis_plugin.famis_check_topology_alg import (
-        extract_epsg_from_crs,
-        qgis_layer_to_building_dicts,
-        qgis_layer_to_parcel_dicts,
-        style_and_register_topo_gpkg,
-    )
-    from qgis_plugin.qml_style import apply_cadastral_style, persist_layer_style
+from ._core_imports import (
+    export_topology_issues_to_gpkg,
+    export_topology_report_excel,
+    export_topology_report_html,
+    fix_parcel_topology,
+)
+from .famis_check_topology_alg import (
+    extract_epsg_from_crs,
+    qgis_layer_to_building_dicts,
+    qgis_layer_to_parcel_dicts,
+    style_and_register_topo_gpkg,
+)
+from .qml_style import apply_cadastral_style, persist_layer_style
 
 
 class FamisFixTopologyAlgorithm(QgsProcessingAlgorithm):

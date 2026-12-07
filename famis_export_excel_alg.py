@@ -1,14 +1,6 @@
 """QGIS Processing Algorithm: Export parcel layer to Excel (.xlsx) or CSV (UTF-8 BOM)."""
 
 import os
-import sys
-
-_module_dir = os.path.dirname(os.path.abspath(__file__))
-_has_bundled_core = os.path.isdir(os.path.join(_module_dir, "famis2gis"))
-if not _has_bundled_core:
-    _parent_dir = os.path.dirname(_module_dir)
-    if _parent_dir not in sys.path:
-        sys.path.insert(0, _parent_dir)
 
 from qgis.core import (
     QgsProcessing,
@@ -18,10 +10,7 @@ from qgis.core import (
     QgsProcessingParameterVectorLayer,
 )
 
-if _has_bundled_core and __package__:
-    from .famis2gis.exporter import export_to_csv, export_to_excel
-else:
-    from famis2gis.exporter import export_to_csv, export_to_excel
+from ._core_imports import export_to_csv, export_to_excel
 
 
 def _layer_to_parcel_dicts(layer) -> list[dict]:

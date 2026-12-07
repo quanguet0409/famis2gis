@@ -4,8 +4,11 @@ qgisMinimumVersion=3.16
 qgisMaximumVersion=4.99
 description=Convert Vietnamese cadastral maps (MicroStation Famis DGN v7/v8 and POL files) to GIS GeoPackage, Shapefile, Excel/CSV, and KML/KMZ with VN-2000 CRS, QML styling, QA/QC, cadastral topology check & auto-repair, and basemaps.
 about=Famis DGN to GIS is a specialized toolkit for Vietnamese cadastral and GIS workflows. It parses MicroStation DGN v7/v8 layers via ezdgn, checks and repairs line topology (undershoots, overshoots, duplicate lines) before polygonizing parcel boundaries (Level 10), extracts building footprints (Level 14/15) and edge dimensions (Level 57), classifies parcel labels (Level 13), decodes binary Famis .POL records (TCVN3 to Unicode UTF-8), runs 12 cadastral polygon topology checks and safe priority-based auto-repair (invalid geometry, duplicate vertices/parcels, overlaps, internal gaps, slivers), exports 3-layer topology issue GeoPackages with QML styles and Before/After Excel/HTML reports, supports all 34 new (2025) and 63 legacy VN-2000 provincial projections, applies Vietnamese land-use QML styles, loads verification basemaps, and exports batch GeoPackage, Excel (.xlsx), CSV, and Google Earth KML/KMZ.
-version=1.2.0
-changelog=1.2.0:
+version=1.2.1
+changelog=1.2.1:
+ - Fixed plugin load failure (classFactory / ModuleNotFoundError) caused by the bundled core package shadowing the plugin package name
+ - Bundled core renamed to famis_core; all QGIS algorithms now use a single compatibility import layer
+1.2.0:
  - Added 2-tier cadastral topology engine (Line + Polygon) for Famis DGN/POL and any QGIS polygon layer
  - Added line topology check & repair (undershoot ray-snap, mutual corner intersection, overshoot trim, duplicate line removal)
  - Added 12 parcel topology checks (invalid geometry, duplicate geometry, overlaps, internal gaps, slivers, duplicate/missing parcel IDs, duplicate vertices, micro-segments, acute angles, building crossing parcel boundary, area mismatch)

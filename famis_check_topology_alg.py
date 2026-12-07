@@ -2,16 +2,8 @@
 
 import logging
 import os
-import sys
 
 os.environ.setdefault("OPENPYXL_LXML", "False")
-
-_module_dir = os.path.dirname(os.path.abspath(__file__))
-_has_bundled_core = os.path.isdir(os.path.join(_module_dir, "famis2gis"))
-if not _has_bundled_core:
-    _parent_dir = os.path.dirname(_module_dir)
-    if _parent_dir not in sys.path:
-        sys.path.insert(0, _parent_dir)
 
 from qgis.core import (
     QgsProcessing,
@@ -26,22 +18,14 @@ from qgis.core import (
 from shapely import wkb as shapely_wkb
 from shapely.geometry import LineString
 
-if _has_bundled_core and __package__:
-    from .famis2gis.exporter import (
-        export_topology_issues_to_gpkg,
-        export_topology_report_excel,
-        export_topology_report_html,
-    )
-    from .famis2gis.topology import check_line_topology, check_parcel_topology
-    from .qml_style import apply_style_by_layer_name, persist_layer_style
-else:
-    from famis2gis.exporter import (
-        export_topology_issues_to_gpkg,
-        export_topology_report_excel,
-        export_topology_report_html,
-    )
-    from famis2gis.topology import check_line_topology, check_parcel_topology
-    from qgis_plugin.qml_style import apply_style_by_layer_name, persist_layer_style
+from ._core_imports import (
+    export_topology_issues_to_gpkg,
+    export_topology_report_excel,
+    export_topology_report_html,
+    check_line_topology,
+    check_parcel_topology,
+)
+from .qml_style import apply_style_by_layer_name, persist_layer_style
 
 logger = logging.getLogger(__name__)
 

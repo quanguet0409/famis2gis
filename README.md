@@ -1,4 +1,4 @@
-# Famis DGN to GIS — QGIS Plugin & Standalone Engine (v1.2.0)
+# Famis DGN to GIS — QGIS Plugin & Standalone Engine (v1.2.1)
 
 [![QGIS](https://img.shields.io/badge/QGIS-3.16%20--%204.x-green.svg)](https://plugins.qgis.org/)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)

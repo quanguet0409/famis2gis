@@ -1,5 +1,14 @@
 # Changelog — Famis DGN to GIS
 
+## [1.2.1] - 2026-12-03
+
+### Sửa lỗi
+- Khắc phục `AttributeError: module 'famis2gis' has no attribute 'classFactory'` và `ModuleNotFoundError: No module named 'famis2gis.exporter'` khi nạp plugin trong QGIS (đặc biệt sau khi cài đè bản cũ).
+- Lõi đóng gói đổi tên từ `famis2gis` sang `famis_core`; toàn bộ thuật toán Processing dùng chung `_core_imports.py` để chọn đúng gói lõi (bundled/source), không còn `sys.path` tự chèn làm shadow package.
+- Thêm test hồi quy mô phỏng thư mục plugin nằm trong `sys.path` trước khi import `classFactory`.
+
+---
+
 ## [1.2.0] - 2026-12-03 (Experimental)
 
 ### Tính năng mới
