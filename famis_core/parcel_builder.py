@@ -7,8 +7,8 @@ from typing import Any
 from shapely.ops import polygonize, unary_union
 from shapely.geometry import Polygon, MultiPolygon, Point, box
 
-from famis2gis.dgn_extractor import extract_dgn_elements
-from famis2gis.pol_reader import read_pol_file
+from .dgn_extractor import extract_dgn_elements
+from .pol_reader import read_pol_file
 
 logger = logging.getLogger(__name__)
 
@@ -134,7 +134,7 @@ def build_cadastral_parcels(
             continue
 
         # Spatial query labels inside polygon
-        poly_labels = [l for l in labels if poly.contains(l["point"])]
+        poly_labels = [lbl for lbl in labels if poly.contains(lbl["point"])]
         
         # Spatial query dividers inside polygon
         poly_dividers = [d for d in divider_lines if poly.intersects(d)]
@@ -144,8 +144,8 @@ def build_cadastral_parcels(
         loai_dat = ""
 
         # Check composite labels first (e.g. ONT 60 / 262.0)
-        for l in poly_labels:
-            txt = l["text"].strip()
+        for lbl in poly_labels:
+            txt = lbl["text"].strip()
             if "/" in txt:
                 c_st, c_dt, c_ld = parse_composite_label(txt)
                 if c_st:
@@ -159,12 +159,12 @@ def build_cadastral_parcels(
             # Use centroid Y of the first divider line
             div_y = poly_dividers[0].centroid.y
 
-            above_labels = [l for l in poly_labels if l["point"].y >= div_y]
-            below_labels = [l for l in poly_labels if l["point"].y < div_y]
+            above_labels = [lbl for lbl in poly_labels if lbl["point"].y >= div_y]
+            below_labels = [lbl for lbl in poly_labels if lbl["point"].y < div_y]
 
             # Label above divider line is parcel number
-            for l in above_labels:
-                txt = l["text"].strip()
+            for lbl in above_labels:
+                txt = lbl["text"].strip()
                 txt_lower = txt.lower()
                 if txt_lower in ("g", "b", "t", "b2", "b3", "g1", "g2"):
                     continue
@@ -179,8 +179,8 @@ def build_cadastral_parcels(
                     so_thua = txt
 
             # Labels below divider line are area and/or land use
-            for l in below_labels:
-                txt = l["text"].strip().upper()
+            for lbl in below_labels:
+                txt = lbl["text"].strip().upper()
                 parts = txt.split()
                 for p in parts:
                     clean_p = p.replace(",", ".")
@@ -193,8 +193,8 @@ def build_cadastral_parcels(
                             loai_dat = p
         elif not so_thua:
             # Heuristic without divider line
-            for l in poly_labels:
-                txt = l["text"].strip()
+            for lbl in poly_labels:
+                txt = lbl["text"].strip()
                 txt_lower = txt.lower()
                 if txt_lower in ("g", "b", "t", "b2", "b3", "g1", "g2"):
                     continue

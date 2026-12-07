@@ -1,12 +1,6 @@
 """QGIS Processing Algorithm: Famis DGN & POL to GIS Parcels."""
 
 import os
-import sys
-
-# Ensure famis2gis module is reachable
-_module_dir = os.path.dirname(os.path.abspath(__file__))
-if _module_dir not in sys.path:
-    sys.path.insert(0, _module_dir)
 
 from qgis.core import (
     QgsProcessing,
@@ -20,8 +14,8 @@ from qgis.core import (
     Qgis
 )
 
-from famis2gis.parcel_builder import build_cadastral_parcels
-from famis2gis.exporter import export_to_gpkg
+from .famis_core.parcel_builder import build_cadastral_parcels
+from .famis_core.exporter import export_to_gpkg
 
 class FamisToGisAlgorithm(QgsProcessingAlgorithm):
     INPUT_DGN = 'INPUT_DGN'
@@ -59,7 +53,7 @@ class FamisToGisAlgorithm(QgsProcessingAlgorithm):
             QgsProcessingParameterFile(
                 self.INPUT_DGN,
                 self.tr('File bản đồ DGN (v7/v8)'),
-                behavior=QgsProcessingParameterFile.File,
+                behavior=QgsProcessingParameterFile.Behavior.File,
                 fileFilter='MicroStation DGN (*.dgn *.DGN)'
             )
         )
@@ -68,7 +62,7 @@ class FamisToGisAlgorithm(QgsProcessingAlgorithm):
             QgsProcessingParameterFile(
                 self.INPUT_POL,
                 self.tr('File topology Famis (.POL) (tùy chọn)'),
-                behavior=QgsProcessingParameterFile.File,
+                behavior=QgsProcessingParameterFile.Behavior.File,
                 fileFilter='Famis Topology (*.pol *.POL)',
                 optional=True
             )
@@ -86,7 +80,7 @@ class FamisToGisAlgorithm(QgsProcessingAlgorithm):
             QgsProcessingParameterVectorDestination(
                 self.OUTPUT,
                 self.tr('Lớp thửa đất đầu ra (GeoPackage)'),
-                QgsProcessing.TypeVectorPolygon
+                QgsProcessing.SourceType.TypeVectorPolygon
             )
         )
 

@@ -5,8 +5,8 @@ import os
 import glob
 import sys
 
-from famis2gis.parcel_builder import build_cadastral_parcels
-from famis2gis.exporter import export_to_gpkg, export_to_shp
+from .parcel_builder import build_cadastral_parcels
+from .exporter import export_to_gpkg, export_to_shp
 
 def process_file(
     dgn_path: str,
